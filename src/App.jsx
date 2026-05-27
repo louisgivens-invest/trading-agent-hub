@@ -13,260 +13,480 @@ async function t212(path, method = 'GET', body = null) {
 
 function fmt(n, sym = '£') {
   if (n == null || isNaN(n)) return '—'
-  return sym + Math.abs(n).toFixed(2)
+  return sym + Number(Math.abs(n)).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
 }
 function fmtPnl(n) {
   if (n == null || isNaN(n)) return { str: '—', cls: 'neu' }
   return { str: (n >= 0 ? '+' : '-') + '£' + Math.abs(n).toFixed(2), cls: n >= 0 ? 'pos' : 'neg' }
 }
+function fmtPct(n) {
+  if (n == null || isNaN(n)) return '—'
+  return (n >= 0 ? '+' : '') + n.toFixed(2) + '%'
+}
 
 const WATCHLIST = ['AAPL_US_EQ','NVDA_US_EQ','MSFT_US_EQ','META_US_EQ','GOOGL_US_EQ','AMZN_US_EQ','TSLA_US_EQ','AMD_US_EQ','NFLX_US_EQ','CRM_US_EQ']
 
-const STRATEGIES_DEFAULT = [
-  { id:1, name:'Momentum',       meta:'SMA5 > SMA20 > SMA50 · MACD positive',  on:true  },
-  { id:2, name:'Mean Reversion', meta:'RSI < 35 · buy oversold dips',           on:true  },
-  { id:3, name:'Technicals',     meta:'RSI/MACD/SMA crossovers',                on:true  },
-  { id:4, name:'News Sentiment', meta:'NLP headline scoring · NewsAPI',         on:true  },
-  { id:5, name:'Stop-Loss Guard',meta:'6-8% trailing · auto-placed after buy',  on:true  },
+const RISK_CONFIG = [
+  { key: 'STRONG_BUY size',  val: '8% of portfolio (max £2,000)' },
+  { key: 'BUY size',         val: '5% of portfolio (max £2,000)' },
+  { key: 'Max positions',    val: '5 concurrent' },
+  { key: 'Stop-loss',        val: '6–8% below entry' },
+  { key: 'Daily loss limit', val: '-15% → halt all trading', warn: true },
+  { key: 'Cash reserve',     val: 'Min 20% always available' },
+  { key: 'Trading hours',    val: 'Mon–Fri 14:30–21:00 UTC' },
 ]
 
 const NAV = [
-  { id:'dashboard',    label:'Dashboard',    icon:'⊞', group:'Overview' },
-  { id:'agent',        label:'AI Agent',     icon:'⬡', group:'Agent'    },
-  { id:'strategies',   label:'Strategies',   icon:'∿', group:'Agent'    },
-  { id:'risk',         label:'Risk Controls',icon:'⊿', group:'Agent'    },
-  { id:'alerts',       label:'Alerts',       icon:'◎', group:'Agent'    },
-  { id:'transactions', label:'Transactions', icon:'↕', group:'History'  },
-  { id:'performance',  label:'Performance',  icon:'◈', group:'History'  },
+  { id: 'dashboard',    label: 'Dashboard',    icon: '◈' },
+  { id: 'agent',        label: 'AI Agent',     icon: '⬡' },
+  { id: 'positions',    label: 'Positions',    icon: '◎' },
+  { id: 'transactions', label: 'Orders',       icon: '↕' },
+  { id: 'risk',         label: 'Risk',         icon: '⊿' },
+  { id: 'alerts',       label: 'Alerts',       icon: '◉' },
 ]
 
-const RISK_CONFIG = [
-  { key:'STRONG_BUY size',   val:'8% of portfolio (max £2,000)' },
-  { key:'BUY size',          val:'5% of portfolio (max £2,000)' },
-  { key:'Max positions',     val:'5 concurrent'                 },
-  { key:'Stop-loss',         val:'6–8% below entry'             },
-  { key:'Daily loss limit',  val:'-15% → halt all trading',   warn:true },
-  { key:'Cash reserve',      val:'Min 20% always available'     },
-  { key:'Trading hours',     val:'Mon–Fri 14:30–21:00 UTC'      },
-]
-
-// ─── CSS ──────────────────────────────────────────────────────────────────────
 const CSS = `
+  @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=JetBrains+Mono:wght@300;400;500&display=swap');
+
   :root {
-    --bg:#080808;--bg1:#0f0f0f;--bg2:#141414;--bg3:#1a1a1a;--bg4:#222;
-    --bdr:rgba(255,255,255,.07);--bdr2:rgba(255,255,255,.13);
-    --txt:#f0f0f0;--txt2:#888;--txt3:#555;
-    --g:#00e676;--g2:#00b359;--gd:rgba(0,230,118,.08);--gd2:rgba(0,230,118,.15);
-    --r:#ff4444;--rd:rgba(255,68,68,.08);
-    --a:#ffab00;--ad:rgba(255,171,0,.08);
-    --bl:#448aff;--bld:rgba(68,138,255,.08);
-    --mono:'Space Mono',monospace;--sans:'DM Sans',sans-serif;
+    --bg:     #080c10;
+    --bg1:    #0d1117;
+    --bg2:    #111820;
+    --bg3:    #161e28;
+    --bg4:    #1c2532;
+    --bdr:    rgba(255,255,255,.06);
+    --bdr2:   rgba(255,255,255,.11);
+    --txt:    #e8edf2;
+    --txt2:   #7a8a9a;
+    --txt3:   #3d4d5c;
+    --accent: #00d4a8;
+    --acc2:   #00a882;
+    --acc-bg: rgba(0,212,168,.08);
+    --acc-bd: rgba(0,212,168,.2);
+    --red:    #ff5252;
+    --red-bg: rgba(255,82,82,.08);
+    --amber:  #ffc14d;
+    --amb-bg: rgba(255,193,77,.08);
+    --blue:   #5b9cf6;
+    --blu-bg: rgba(91,156,246,.08);
+    --mono:   'JetBrains Mono', monospace;
+    --sans:   'Syne', sans-serif;
+    --r:      8px;
+    --r2:     12px;
+    --r3:     16px;
   }
-  *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
-  html,body,#root{height:100%;overflow:hidden}
-  body{background:var(--bg);color:var(--txt);font-family:var(--sans);-webkit-font-smoothing:antialiased}
-  .hub{display:flex;height:100vh}
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0 }
+  html, body, #root { height: 100%; overflow: hidden }
+  body { background: var(--bg); color: var(--txt); font-family: var(--sans); -webkit-font-smoothing: antialiased }
 
-  /* sidebar */
-  .sb{width:196px;min-width:196px;background:var(--bg1);border-right:1px solid var(--bdr);display:flex;flex-direction:column}
-  .sb-logo{padding:18px 16px 14px;border-bottom:1px solid var(--bdr)}
-  .sb-badge{display:inline-flex;align-items:center;gap:8px;background:var(--gd2);border:1px solid var(--g2);border-radius:4px;padding:6px 10px;margin-bottom:6px}
-  .sb-dot{width:6px;height:6px;border-radius:50%;background:var(--g);box-shadow:0 0 6px var(--g)}
-  .sb-name{font-family:var(--mono);font-size:11px;font-weight:700;color:var(--g);letter-spacing:.1em}
-  .sb-sub{font-family:var(--mono);font-size:9px;color:var(--txt3);letter-spacing:.05em}
-  .sb-nav{flex:1;padding:10px 0;overflow-y:auto}
-  .sb-grp{font-family:var(--mono);font-size:9px;color:var(--txt3);letter-spacing:.12em;padding:8px 16px 3px;text-transform:uppercase}
-  .sb-item{display:flex;align-items:center;gap:8px;padding:7px 16px;font-family:var(--mono);font-size:11px;color:var(--txt2);cursor:pointer;border-left:2px solid transparent;transition:all .15s}
-  .sb-item:hover{color:var(--txt);background:var(--bg3)}
-  .sb-item.on{color:var(--g);border-left-color:var(--g);background:var(--gd)}
-  .ap{margin:0 10px 12px;background:var(--bg2);border:1px solid var(--bdr);border-radius:6px;padding:10px 12px;font-family:var(--mono)}
-  .ap-lbl{font-size:9px;color:var(--txt3);letter-spacing:.1em;margin-bottom:8px}
-  .ap-row{display:flex;align-items:center;justify-content:space-between}
-  .ap-name{font-size:12px;color:var(--txt)}
-  .toggle{width:36px;height:20px;border-radius:10px;border:none;cursor:pointer;position:relative;transition:background .2s}
-  .toggle.on{background:var(--g2)} .toggle.off{background:var(--bg4);border:1px solid var(--bdr2)}
-  .t-k{width:14px;height:14px;background:#fff;border-radius:50%;position:absolute;top:3px;transition:left .2s}
-  .toggle.on .t-k{left:19px} .toggle.off .t-k{left:3px}
-  .ap-st{display:flex;align-items:center;gap:5px;margin-top:6px}
-  .pulse{width:6px;height:6px;border-radius:50%;background:var(--g);box-shadow:0 0 6px var(--g);animation:pulse 2s infinite}
-  .pulse.off{background:var(--txt3);box-shadow:none;animation:none}
-  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
-  .ap-stlbl{font-size:10px;color:var(--g)} .ap-stlbl.off{color:var(--txt3)}
+  .hub { display: flex; height: 100vh }
 
-  /* topbar */
-  .main{flex:1;overflow-y:auto;display:flex;flex-direction:column}
-  .topbar{background:var(--bg1);border-bottom:1px solid var(--bdr);padding:11px 20px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:10;font-family:var(--mono)}
-  .tb-l{display:flex;align-items:center;gap:12px}
-  .tb-title{font-size:11px;color:var(--txt);letter-spacing:.1em}
-  .env-live{font-size:10px;padding:3px 8px;border-radius:3px;background:var(--gd2);color:var(--g);border:1px solid var(--g2)}
-  .env-demo{font-size:10px;padding:3px 8px;border-radius:3px;background:var(--ad);color:var(--a);border:1px solid rgba(255,171,0,.3)}
-  .conn-ok{font-size:10px;color:var(--g2)}
-  .tb-r{display:flex;align-items:center;gap:8px}
-  .btn{font-size:10px;padding:5px 10px;border-radius:4px;border:1px solid var(--bdr2);background:transparent;color:var(--txt2);cursor:pointer;font-family:var(--mono);display:flex;align-items:center;gap:4px;transition:all .15s}
-  .btn:hover{color:var(--txt);background:var(--bg3)}
-  .btn:disabled{opacity:.4;cursor:not-allowed}
-  .btn.danger{border-color:rgba(255,68,68,.35);color:var(--r)}
-  .btn.danger:hover{background:var(--rd)}
-  .btn.primary{border-color:var(--g2);color:var(--g)}
-  .btn.primary:hover{background:var(--gd2)}
-  .btn.amber{border-color:rgba(255,171,0,.35);color:var(--a)}
+  /* ── Sidebar ── */
+  .sb {
+    width: 220px; min-width: 220px;
+    background: var(--bg1);
+    border-right: 1px solid var(--bdr);
+    display: flex; flex-direction: column;
+    padding: 0 0 16px;
+  }
+  .sb-logo {
+    padding: 24px 20px 20px;
+    border-bottom: 1px solid var(--bdr);
+    margin-bottom: 8px;
+  }
+  .logo-mark {
+    display: flex; align-items: center; gap: 10px; margin-bottom: 4px;
+  }
+  .logo-icon {
+    width: 32px; height: 32px; border-radius: 8px;
+    background: linear-gradient(135deg, var(--accent), #007a60);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 800; color: #000; font-family: var(--sans);
+    flex-shrink: 0;
+  }
+  .logo-name { font-size: 15px; font-weight: 700; color: var(--txt); letter-spacing: .02em }
+  .logo-sub  { font-size: 10px; color: var(--txt3); font-family: var(--mono); letter-spacing: .1em; margin-top: 2px }
 
-  /* content */
-  .content{padding:16px 20px;display:flex;flex-direction:column;gap:14px}
-  .err-bar{padding:8px 12px;background:var(--rd);border:1px solid rgba(255,68,68,.2);border-radius:4px;font-size:10px;color:var(--r);font-family:var(--mono)}
+  .sb-section { padding: 4px 12px; margin-bottom: 2px }
+  .sb-label { font-size: 9px; color: var(--txt3); font-family: var(--mono); letter-spacing: .12em; text-transform: uppercase; padding: 6px 8px 4px }
+  .sb-item {
+    display: flex; align-items: center; gap: 10px;
+    padding: 9px 10px; border-radius: var(--r); cursor: pointer;
+    font-size: 13px; font-weight: 500; color: var(--txt2);
+    transition: all .15s; border: 1px solid transparent;
+  }
+  .sb-item:hover { color: var(--txt); background: var(--bg3) }
+  .sb-item.active {
+    color: var(--accent); background: var(--acc-bg);
+    border-color: var(--acc-bd);
+  }
+  .sb-icon { width: 18px; text-align: center; font-size: 13px; flex-shrink: 0 }
 
-  /* metrics */
-  .metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
-  .metric{background:var(--bg2);border:1px solid var(--bdr);border-radius:6px;padding:14px;font-family:var(--mono)}
-  .m-lbl{font-size:9px;color:var(--txt3);letter-spacing:.1em;margin-bottom:8px}
-  .m-val{font-size:20px;font-weight:700;color:var(--txt)}
-  .m-val.g{color:var(--g)} .m-val.r{color:var(--r)}
-  .m-sub{font-size:9px;color:var(--txt3);margin-top:4px}
-  .m-sub.g{color:var(--g2)}
+  .sb-footer { margin: auto 12px 0; }
+  .agent-pill {
+    background: var(--bg3); border: 1px solid var(--bdr2);
+    border-radius: var(--r2); padding: 12px 14px;
+  }
+  .agent-pill-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px }
+  .agent-pill-name { font-size: 12px; font-weight: 600; color: var(--txt) }
+  .ap-status { display: flex; align-items: center; gap: 6px; font-size: 10px; font-family: var(--mono) }
+  .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0 }
+  .dot-green { background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: pulse 2s infinite }
+  .dot-gray  { background: var(--txt3) }
+  .dot-amber { background: var(--amber); box-shadow: 0 0 8px var(--amber) }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
 
-  /* panels */
-  .panel{background:var(--bg2);border:1px solid var(--bdr);border-radius:6px;overflow:hidden}
-  .ph{padding:10px 14px;border-bottom:1px solid var(--bdr);display:flex;align-items:center;justify-content:space-between;font-family:var(--mono)}
-  .ph-t{font-size:10px;color:var(--txt2);letter-spacing:.08em;display:flex;align-items:center;gap:7px}
-  .ph-dot{width:5px;height:5px;border-radius:50%;background:var(--g)}
-  .ph-dot.a{background:var(--a)} .ph-dot.b{background:var(--bl)} .ph-dot.r{background:var(--r)}
-  .tabs{display:flex;gap:2px}
-  .tab{font-size:9px;padding:3px 8px;border-radius:3px;color:var(--txt3);cursor:pointer;font-family:var(--mono);letter-spacing:.05em;transition:all .15s}
-  .tab:hover{color:var(--txt2)} .tab.on{background:var(--bg4);color:var(--txt)}
+  .toggle-wrap { display: flex; align-items: center; gap: 8px }
+  .toggle {
+    width: 38px; height: 21px; border-radius: 11px;
+    border: none; cursor: pointer; position: relative;
+    transition: background .2s; flex-shrink: 0;
+  }
+  .toggle.on  { background: var(--acc2) }
+  .toggle.off { background: var(--bg4); border: 1px solid var(--bdr2) }
+  .t-k {
+    width: 15px; height: 15px; background: #fff; border-radius: 50%;
+    position: absolute; top: 3px; transition: left .2s;
+  }
+  .toggle.on .t-k  { left: 20px }
+  .toggle.off .t-k { left: 3px }
+  .toggle-label { font-size: 10px; font-family: var(--mono); color: var(--txt3) }
 
-  /* table */
-  .tbl-wrap{overflow-x:auto}
-  table{width:100%;border-collapse:collapse;font-family:var(--mono)}
-  th{text-align:left;padding:7px 12px;color:var(--txt3);font-size:9px;font-weight:400;letter-spacing:.1em;border-bottom:1px solid var(--bdr)}
-  td{padding:8px 12px;border-bottom:1px solid var(--bdr);color:var(--txt2);font-size:11px}
-  tr:last-child td{border-bottom:none}
-  tr:hover td{background:var(--bg3)}
-  .tk{color:var(--txt);font-weight:700}
-  .tag{font-size:9px;padding:2px 6px;border-radius:3px;letter-spacing:.04em;display:inline-block}
-  .tag-buy{background:var(--gd2);color:var(--g)}
-  .tag-sell{background:var(--rd);color:var(--r)}
-  .tag-stop{background:var(--ad);color:var(--a)}
-  .tag-open{background:var(--bld);color:var(--bl)}
-  .tag-done{background:var(--bg4);color:var(--txt3);border:1px solid var(--bdr2)}
-  .pos{color:var(--g)} .neg{color:var(--r)} .neu{color:var(--txt3)}
+  /* ── Main ── */
+  .main { flex: 1; overflow-y: auto; display: flex; flex-direction: column; background: var(--bg) }
 
-  /* grid */
-  .g2{display:grid;grid-template-columns:1fr 280px;gap:14px}
-  .g2b{display:grid;grid-template-columns:1fr 280px;gap:14px}
-  .col{display:flex;flex-direction:column;gap:14px}
+  .topbar {
+    background: var(--bg1); border-bottom: 1px solid var(--bdr);
+    padding: 14px 24px; display: flex; align-items: center;
+    justify-content: space-between; position: sticky; top: 0; z-index: 10;
+  }
+  .tb-left { display: flex; align-items: center; gap: 16px }
+  .tb-title { font-size: 16px; font-weight: 700; color: var(--txt) }
+  .tb-badge {
+    font-size: 10px; font-family: var(--mono); padding: 3px 8px;
+    border-radius: 4px; letter-spacing: .04em;
+  }
+  .badge-live  { background: var(--acc-bg); color: var(--accent); border: 1px solid var(--acc-bd) }
+  .badge-demo  { background: var(--amb-bg); color: var(--amber);  border: 1px solid rgba(255,193,77,.25) }
+  .badge-conn  { background: var(--blu-bg); color: var(--blue);   border: 1px solid rgba(91,156,246,.2) }
 
-  /* strategies */
-  .strat-row{display:flex;align-items:center;justify-content:space-between;padding:9px 14px;border-bottom:1px solid var(--bdr);font-family:var(--mono)}
-  .strat-row:last-child{border-bottom:none}
-  .s-name{font-size:11px;color:var(--txt);margin-bottom:2px}
-  .s-meta{font-size:9px;color:var(--txt3)}
-  .s-r{display:flex;align-items:center;gap:8px}
-  .sm-t{width:30px;height:17px;border-radius:9px;border:none;cursor:pointer;position:relative;transition:background .2s}
-  .sm-t.on{background:var(--g2)} .sm-t.off{background:var(--bg4);border:1px solid var(--bdr2)}
-  .sm-k{width:11px;height:11px;background:#fff;border-radius:50%;position:absolute;top:3px;transition:left .2s}
-  .sm-t.on .sm-k{left:16px} .sm-t.off .sm-k{left:3px}
+  .tb-right { display: flex; align-items: center; gap: 8px }
+  .btn {
+    font-family: var(--mono); font-size: 11px; padding: 7px 14px;
+    border-radius: var(--r); border: 1px solid var(--bdr2);
+    background: transparent; color: var(--txt2); cursor: pointer;
+    display: flex; align-items: center; gap: 6px; transition: all .15s;
+    white-space: nowrap;
+  }
+  .btn:hover   { color: var(--txt); background: var(--bg3) }
+  .btn:disabled{ opacity: .4; cursor: not-allowed }
+  .btn-accent  { border-color: var(--acc2); color: var(--accent) }
+  .btn-accent:hover { background: var(--acc-bg) }
+  .btn-danger  { border-color: rgba(255,82,82,.35); color: var(--red) }
+  .btn-danger:hover { background: var(--red-bg) }
 
-  /* agent chat */
-  .agent-chat{display:flex;flex-direction:column;gap:0;height:360px;overflow-y:auto;padding:12px 14px}
-  .chat-msg{padding:8px 10px;border-radius:6px;font-size:12px;line-height:1.65;margin-bottom:8px;max-width:92%}
-  .chat-msg.user{background:var(--gd2);color:var(--g);align-self:flex-end;border:1px solid var(--g2);font-family:var(--mono);font-size:11px}
-  .chat-msg.agent{background:var(--bg3);color:var(--txt2);align-self:flex-start;border:1px solid var(--bdr2);white-space:pre-wrap;font-family:var(--sans)}
-  .chat-msg.tool{background:var(--bld);color:var(--bl);align-self:flex-start;font-family:var(--mono);font-size:10px;border:1px solid rgba(68,138,255,.2)}
-  .chat-msg.trade{background:var(--gd2);color:var(--g);align-self:flex-start;font-family:var(--mono);font-size:10px;border:1px solid var(--g2)}
-  .chat-msg.err{background:var(--rd);color:var(--r);align-self:flex-start;font-family:var(--mono);font-size:10px}
-  .chat-input-row{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--bdr)}
-  .chat-input{flex:1;background:var(--bg3);border:1px solid var(--bdr2);border-radius:4px;padding:7px 10px;font-size:12px;color:var(--txt);font-family:var(--sans);outline:none}
-  .chat-input:focus{border-color:var(--g2)}
-  .dryrun-row{display:flex;align-items:center;gap:8px;padding:8px 14px;border-top:1px solid var(--bdr);font-family:var(--mono);font-size:10px;color:var(--txt3)}
+  /* ── Content ── */
+  .content { padding: 20px 24px; display: flex; flex-direction: column; gap: 16px }
 
-  /* agent status banner */
-  .agent-banner{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--bdr);font-family:var(--mono);font-size:10px;flex-wrap:wrap;gap:8px}
-  .ab-item{display:flex;align-items:center;gap:5px;color:var(--txt3)}
-  .ab-val{color:var(--txt2)}
-  .ab-val.g{color:var(--g)} .ab-val.a{color:var(--a)} .ab-val.r{color:var(--r)}
+  /* ── Metric hero ── */
+  .hero-card {
+    background: var(--bg1); border: 1px solid var(--bdr);
+    border-radius: var(--r3); padding: 28px 32px;
+    position: relative; overflow: hidden;
+  }
+  .hero-glow {
+    position: absolute; top: -60px; right: -60px;
+    width: 240px; height: 240px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(0,212,168,.1) 0%, transparent 70%);
+    pointer-events: none;
+  }
+  .hero-top { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 6px }
+  .hero-label { font-size: 11px; font-family: var(--mono); color: var(--txt3); letter-spacing: .12em; text-transform: uppercase }
+  .period-tabs { display: flex; gap: 2px; background: var(--bg2); border-radius: 6px; padding: 3px }
+  .period-tab {
+    font-size: 10px; font-family: var(--mono); padding: 4px 10px;
+    border-radius: 4px; cursor: pointer; color: var(--txt3); transition: all .15s;
+  }
+  .period-tab.active { background: var(--bg4); color: var(--txt) }
 
-  /* watchlist table */
-  .wl-signal{font-size:9px;padding:2px 6px;border-radius:3px;font-family:var(--mono)}
-  .wl-STRONG_BUY{background:var(--gd2);color:var(--g);border:1px solid var(--g2)}
-  .wl-BUY{background:var(--gd);color:var(--g2)}
-  .wl-HOLD{background:var(--bg4);color:var(--txt3);border:1px solid var(--bdr2)}
-  .wl-SELL{background:var(--rd);color:var(--r)}
-  .wl-STRONG_SELL{background:var(--r);color:#fff}
+  .hero-value {
+    font-size: 52px; font-weight: 800; color: var(--txt);
+    letter-spacing: -.02em; line-height: 1; margin: 8px 0 10px;
+    font-family: var(--sans);
+  }
+  .hero-change {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 14px; font-weight: 600; font-family: var(--mono);
+  }
+  .hero-change.up   { color: var(--accent) }
+  .hero-change.down { color: var(--red) }
+  .hero-sub { font-size: 11px; color: var(--txt3); font-family: var(--mono); margin-top: 4px }
 
-  /* positions */
-  .pos-row{display:flex;align-items:center;justify-content:space-between;padding:9px 14px;border-bottom:1px solid var(--bdr);font-family:var(--mono)}
-  .pos-row:last-child{border-bottom:none}
-  .pos-tk{font-size:12px;font-weight:700;color:var(--txt)}
-  .pos-det{font-size:9px;color:var(--txt3);margin-top:2px}
-  .mini-bar{width:50px;height:3px;background:var(--bg4);border-radius:2px;overflow:hidden}
-  .mini-fill{height:3px;border-radius:2px}
-  .pos-pnl{font-size:12px;font-weight:700;text-align:right;min-width:60px}
+  .hero-metrics {
+    display: grid; grid-template-columns: repeat(4,1fr);
+    gap: 1px; background: var(--bdr);
+    border-top: 1px solid var(--bdr); margin-top: 24px;
+  }
+  .hm {
+    background: var(--bg1); padding: 16px 20px;
+  }
+  .hm:first-child { border-radius: 0 0 0 var(--r3) }
+  .hm:last-child  { border-radius: 0 0 var(--r3) 0 }
+  .hm-label { font-size: 9px; font-family: var(--mono); color: var(--txt3); letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px }
+  .hm-val   { font-size: 18px; font-weight: 700; color: var(--txt) }
+  .hm-val.g { color: var(--accent) }
+  .hm-val.r { color: var(--red) }
 
-  /* chart */
-  .chart-bars{display:flex;align-items:flex-end;gap:6px;height:90px;padding:12px 14px 0}
-  .bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px}
-  .bar-body{width:100%;border-radius:2px 2px 0 0}
-  .bar-lbl{font-size:8px;color:var(--txt3);font-family:var(--mono)}
-  .chart-sub{font-family:var(--mono);font-size:10px;color:var(--g2);text-align:right;padding:6px 14px 10px;border-top:1px solid var(--bdr);margin-top:4px}
+  /* ── Grid layouts ── */
+  .grid-2   { display: grid; grid-template-columns: 1fr 320px; gap: 16px }
+  .grid-2b  { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
+  .col      { display: flex; flex-direction: column; gap: 16px }
 
-  /* log */
-  .log-body{max-height:100px;overflow-y:auto;padding:8px 12px}
-  .log-line{font-size:10px;padding:2px 0;display:flex;gap:10px;font-family:var(--mono)}
-  .log-t{color:var(--txt3);min-width:48px}
-  .log-m{color:var(--txt2)}
-  .log-m.g{color:var(--g2)} .log-m.r{color:var(--r)} .log-m.a{color:var(--a)} .log-m.b{color:var(--bl)}
+  /* ── Panel ── */
+  .panel { background: var(--bg1); border: 1px solid var(--bdr); border-radius: var(--r2); overflow: hidden }
+  .panel-header {
+    padding: 14px 18px; border-bottom: 1px solid var(--bdr);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .panel-title {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; font-weight: 600; color: var(--txt); letter-spacing: .02em;
+  }
+  .panel-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--accent) }
+  .panel-dot.amber { background: var(--amber) }
+  .panel-dot.blue  { background: var(--blue) }
+  .panel-dot.red   { background: var(--red) }
 
-  /* alert config */
-  .alert-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  .inp{width:100%;background:var(--bg3);border:1px solid var(--bdr2);border-radius:4px;padding:7px 10px;font-size:11px;color:var(--txt);font-family:var(--mono);outline:none;margin-top:4px}
-  .inp:focus{border-color:var(--g2)}
-  .inp-label{font-size:10px;color:var(--txt3);font-family:var(--mono)}
+  /* ── Table ── */
+  .tbl-wrap { overflow-x: auto }
+  table { width: 100%; border-collapse: collapse; font-family: var(--mono) }
+  th {
+    text-align: left; padding: 9px 16px; color: var(--txt3);
+    font-size: 9px; font-weight: 400; letter-spacing: .12em;
+    border-bottom: 1px solid var(--bdr); text-transform: uppercase;
+  }
+  td { padding: 11px 16px; border-bottom: 1px solid var(--bdr); color: var(--txt2); font-size: 11px }
+  tr:last-child td { border-bottom: none }
+  tr:hover td { background: var(--bg2) }
+  .tk { color: var(--txt); font-weight: 500 }
 
-  /* misc */
-  .empty{padding:24px;text-align:center;font-family:var(--mono);font-size:10px;color:var(--txt3)}
-  .spin-wrap{display:flex;align-items:center;gap:8px;padding:14px;font-family:var(--mono);font-size:10px;color:var(--txt3)}
-  .spin{width:12px;height:12px;border:1px solid var(--bdr2);border-top-color:var(--g);border-radius:50%;animation:spin .8s linear infinite}
-  @keyframes spin{to{transform:rotate(360deg)}}
-  ::-webkit-scrollbar{width:4px;height:4px}
-  ::-webkit-scrollbar-track{background:transparent}
-  ::-webkit-scrollbar-thumb{background:var(--bg4);border-radius:2px}
-  .section-title{font-family:var(--mono);font-size:10px;color:var(--txt3);letter-spacing:.1em;margin-bottom:10px}
-  .info-row{display:flex;justify-content:space-between;align-items:center;padding:8px 14px;border-bottom:1px solid var(--bdr);font-family:var(--mono);font-size:11px}
-  .info-row:last-child{border-bottom:none}
-  .info-key{color:var(--txt3);font-size:10px}
-  .info-val{color:var(--txt)}
-  .info-val.warn{color:var(--a)}
+  .tag {
+    font-size: 9px; padding: 3px 7px; border-radius: 4px;
+    letter-spacing: .05em; font-family: var(--mono); font-weight: 500;
+    display: inline-block;
+  }
+  .tag-buy  { background: var(--acc-bg); color: var(--accent); border: 1px solid var(--acc-bd) }
+  .tag-sell { background: var(--red-bg); color: var(--red);    border: 1px solid rgba(255,82,82,.2) }
+  .tag-open { background: var(--blu-bg); color: var(--blue);   border: 1px solid rgba(91,156,246,.2) }
+  .tag-done { background: var(--bg3);    color: var(--txt3);   border: 1px solid var(--bdr2) }
+
+  .pos  { color: var(--accent) }
+  .neg  { color: var(--red) }
+  .neu  { color: var(--txt3) }
+
+  /* ── Positions ── */
+  .pos-item {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 18px; border-bottom: 1px solid var(--bdr);
+    transition: background .1s;
+  }
+  .pos-item:last-child { border-bottom: none }
+  .pos-item:hover { background: var(--bg2) }
+  .pos-left {}
+  .pos-ticker { font-size: 13px; font-weight: 700; color: var(--txt); font-family: var(--sans) }
+  .pos-detail { font-size: 10px; font-family: var(--mono); color: var(--txt3); margin-top: 2px }
+  .pos-right  { text-align: right }
+  .pos-pnl    { font-size: 13px; font-weight: 700; font-family: var(--mono) }
+  .pos-pct    { font-size: 10px; font-family: var(--mono); margin-top: 2px }
+
+  /* ── Sparkline bar ── */
+  .spark-wrap { display: flex; align-items: flex-end; gap: 3px; height: 36px; padding: 12px 18px 4px }
+  .spark-bar  { flex: 1; border-radius: 2px 2px 0 0; min-height: 4px; opacity: .8 }
+
+  /* ── Agent chat ── */
+  .agent-layout { display: grid; grid-template-columns: 1fr 300px; gap: 16px }
+
+  .chat-box {
+    height: 400px; overflow-y: auto; padding: 16px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .chat-msg {
+    padding: 10px 14px; border-radius: 10px;
+    font-size: 12px; line-height: 1.65; max-width: 88%;
+  }
+  .chat-msg.user  {
+    background: var(--acc-bg); color: var(--accent);
+    border: 1px solid var(--acc-bd); align-self: flex-end;
+    font-family: var(--mono); font-size: 11px; border-radius: 10px 10px 2px 10px;
+  }
+  .chat-msg.agent {
+    background: var(--bg2); color: var(--txt2);
+    border: 1px solid var(--bdr2); align-self: flex-start;
+    white-space: pre-wrap; border-radius: 2px 10px 10px 10px;
+  }
+  .chat-msg.tool  {
+    background: var(--blu-bg); color: var(--blue);
+    border: 1px solid rgba(91,156,246,.15); align-self: flex-start;
+    font-family: var(--mono); font-size: 10px;
+  }
+  .chat-msg.trade {
+    background: var(--acc-bg); color: var(--accent);
+    border: 1px solid var(--acc-bd); align-self: flex-start;
+    font-family: var(--mono); font-size: 10px; font-weight: 600;
+  }
+  .chat-msg.err {
+    background: var(--red-bg); color: var(--red);
+    border: 1px solid rgba(255,82,82,.15); align-self: flex-start;
+    font-family: var(--mono); font-size: 10px;
+  }
+
+  .chat-footer { border-top: 1px solid var(--bdr); padding: 12px 16px; display: flex; flex-direction: column; gap: 8px }
+  .chat-input-row { display: flex; gap: 8px }
+  .chat-input {
+    flex: 1; background: var(--bg2); border: 1px solid var(--bdr2);
+    border-radius: var(--r); padding: 9px 14px; font-size: 12px;
+    color: var(--txt); font-family: var(--sans); outline: none; transition: border-color .15s;
+  }
+  .chat-input:focus { border-color: var(--acc2) }
+  .dryrun-row {
+    display: flex; align-items: center; gap: 8px;
+    font-family: var(--mono); font-size: 10px; color: var(--txt3);
+  }
+
+  /* ── Strategy prompt ── */
+  .strategy-section { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px }
+  .strategy-header { font-size: 12px; font-weight: 600; color: var(--txt) }
+  .strategy-hint { font-size: 11px; color: var(--txt3); font-family: var(--mono); line-height: 1.6 }
+  .strategy-textarea {
+    width: 100%; background: var(--bg2); border: 1px solid var(--bdr2);
+    border-radius: var(--r); padding: 12px 14px; font-size: 11px;
+    color: var(--txt); font-family: var(--mono); outline: none;
+    resize: vertical; min-height: 120px; line-height: 1.7; transition: border-color .15s;
+  }
+  .strategy-textarea:focus { border-color: var(--acc2) }
+  .preset-chips { display: flex; flex-wrap: wrap; gap: 6px }
+  .preset-chip {
+    font-size: 10px; font-family: var(--mono); padding: 4px 10px;
+    border-radius: 20px; border: 1px solid var(--bdr2); background: var(--bg2);
+    color: var(--txt3); cursor: pointer; transition: all .15s;
+  }
+  .preset-chip:hover { color: var(--accent); border-color: var(--acc-bd); background: var(--acc-bg) }
+
+  /* ── Agent stats sidebar ── */
+  .agent-stats { display: flex; flex-direction: column; gap: 12px }
+  .stat-card {
+    background: var(--bg2); border: 1px solid var(--bdr);
+    border-radius: var(--r2); padding: 14px 16px;
+  }
+  .stat-label { font-size: 9px; font-family: var(--mono); color: var(--txt3); letter-spacing: .12em; text-transform: uppercase; margin-bottom: 6px }
+  .stat-value { font-size: 22px; font-weight: 700; color: var(--txt); font-family: var(--sans) }
+  .stat-sub   { font-size: 10px; font-family: var(--mono); color: var(--txt3); margin-top: 4px }
+
+  /* ── Watchlist ── */
+  .wl-signal {
+    font-size: 9px; padding: 3px 7px; border-radius: 4px;
+    font-family: var(--mono); font-weight: 600;
+  }
+  .sig-buy    { background: var(--acc-bg); color: var(--accent); border: 1px solid var(--acc-bd) }
+  .sig-strong { background: var(--acc2); color: #000 }
+  .sig-hold   { background: var(--bg3); color: var(--txt3); border: 1px solid var(--bdr2) }
+  .sig-sell   { background: var(--red-bg); color: var(--red); border: 1px solid rgba(255,82,82,.2) }
+
+  /* ── Log ── */
+  .log-body { max-height: 110px; overflow-y: auto; padding: 8px 16px }
+  .log-line { display: flex; gap: 12px; padding: 3px 0; font-family: var(--mono); font-size: 10px }
+  .log-t    { color: var(--txt3); min-width: 40px; flex-shrink: 0 }
+  .log-g    { color: var(--accent) }
+  .log-r    { color: var(--red) }
+  .log-a    { color: var(--amber) }
+  .log-b    { color: var(--blue) }
+
+  /* ── Risk ── */
+  .info-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 11px 18px; border-bottom: 1px solid var(--bdr);
+    font-family: var(--mono); font-size: 11px;
+  }
+  .info-row:last-child { border-bottom: none }
+  .info-key { color: var(--txt3); font-size: 10px }
+  .info-val { color: var(--txt) }
+  .info-warn { color: var(--amber) }
+
+  /* ── Alerts ── */
+  .alerts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
+  .inp-label { font-size: 10px; font-family: var(--mono); color: var(--txt3); letter-spacing: .08em; margin-bottom: 4px }
+  .inp {
+    width: 100%; background: var(--bg2); border: 1px solid var(--bdr2);
+    border-radius: var(--r); padding: 9px 12px; font-size: 11px;
+    color: var(--txt); font-family: var(--mono); outline: none; transition: border-color .15s;
+  }
+  .inp:focus { border-color: var(--acc2) }
+
+  /* ── Misc ── */
+  .empty {
+    padding: 32px; text-align: center; font-family: var(--mono);
+    font-size: 11px; color: var(--txt3); line-height: 2;
+  }
+  .spin-wrap { display: flex; align-items: center; gap: 8px; padding: 16px; font-family: var(--mono); font-size: 10px; color: var(--txt3) }
+  .spin { width: 12px; height: 12px; border: 1.5px solid var(--bdr2); border-top-color: var(--accent); border-radius: 50%; animation: spin .7s linear infinite }
+  @keyframes spin { to { transform: rotate(360deg) } }
+  .err-bar {
+    padding: 10px 16px; background: var(--red-bg); border: 1px solid rgba(255,82,82,.2);
+    border-radius: var(--r); font-size: 11px; color: var(--red); font-family: var(--mono);
+  }
+
+  ::-webkit-scrollbar { width: 4px }
+  ::-webkit-scrollbar-track { background: transparent }
+  ::-webkit-scrollbar-thumb { background: var(--bg4); border-radius: 2px }
 `
 
+const DEFAULT_STRATEGY_PROMPT = `You are an aggressive day trader. Your goal is to maximise returns on a £5,000 portfolio using the following approach:
+
+- Scan the full watchlist (AAPL, NVDA, MSFT, META, GOOGL, AMZN, TSLA, AMD, NFLX, CRM)
+- Buy on strong momentum signals: price above SMA20, RSI between 45-65, positive MACD
+- Apply mean reversion for oversold dips: RSI below 35
+- Set stop-losses at 6-8% below entry price on every position
+- Never hold more than 5 positions simultaneously
+- Keep at least 20% cash reserve at all times
+- Prioritise risk management — preserve capital first, profit second`
+
+const PRESET_PROMPTS = [
+  { label: 'Conservative',    text: 'Focus on capital preservation. Only buy on very strong signals (RSI < 30, confirmed momentum). Keep 40% cash. Max 3 positions. Tight stop-losses at 4%.' },
+  { label: 'Aggressive',      text: 'Maximise returns. Buy on moderate signals, use 8% position sizes. Accept higher risk. React quickly to momentum shifts.' },
+  { label: 'Momentum only',   text: 'Only trade momentum signals: price above SMA5, SMA20, SMA50 in alignment. MACD positive. Ignore RSI. Ride trends.' },
+  { label: 'Mean reversion',  text: 'Buy extreme oversold dips only: RSI below 30. Sell when RSI recovers above 55. Ignore trend direction.' },
+  { label: 'News sentiment',  text: 'Prioritise stocks with positive news sentiment. Buy on bullish headlines combined with any positive technical signal.' },
+]
+
 export default function App() {
-  const [page,         setPage]         = useState('dashboard')
-  const [agentOn,      setAgentOn]      = useState(false)
-  const [loading,      setLoading]      = useState(false)
-  const [error,        setError]        = useState('')
-  const [connected,    setConnected]    = useState(false)
-  const [account,      setAccount]      = useState(null)
-  const [positions,    setPositions]    = useState([])
-  const [orders,       setOrders]       = useState([])
-  const [history,      setHistory]      = useState([])
-  const [txTab,        setTxTab]        = useState('all')
-  const [strategies,   setStrategies]   = useState(STRATEGIES_DEFAULT)
-  const [chatDisplay,  setChatDisplay]  = useState([])
-  const [chatHistory,  setChatHistory]  = useState([])
-  const [instruction,  setInstruction]  = useState('')
-  const [dryRun,       setDryRun]       = useState(true)
-  const [agentLoading, setAgentLoading] = useState(false)
-  const [lastRun,      setLastRun]      = useState(null)
-  const [tradesTotal,  setTradesTotal]  = useState(0)
-  const [logs,         setLogs]         = useState([
-    { time:'—', msg:'PDT-1 initialised', cls:'g' },
-    { time:'—', msg:'Waiting for T212 sync', cls:'a' },
+  const [page,           setPage]           = useState('dashboard')
+  const [agentOn,        setAgentOn]        = useState(false)
+  const [loading,        setLoading]        = useState(false)
+  const [error,          setError]          = useState('')
+  const [connected,      setConnected]      = useState(false)
+  const [account,        setAccount]        = useState(null)
+  const [positions,      setPositions]      = useState([])
+  const [orders,         setOrders]         = useState([])
+  const [orderHistory,   setOrderHistory]   = useState([])
+  const [period,         setPeriod]         = useState('W')
+  const [chatDisplay,    setChatDisplay]    = useState([])
+  const [chatHistory,    setChatHistory]    = useState([])
+  const [instruction,    setInstruction]    = useState('')
+  const [dryRun,         setDryRun]         = useState(true)
+  const [agentLoading,   setAgentLoading]   = useState(false)
+  const [lastRun,        setLastRun]        = useState(null)
+  const [tradesTotal,    setTradesTotal]    = useState(0)
+  const [strategyPrompt, setStrategyPrompt] = useState(DEFAULT_STRATEGY_PROMPT)
+  const [logs,           setLogs]           = useState([
+    { time: '—', msg: 'PDT-1 initialised', cls: 'g' },
+    { time: '—', msg: 'Waiting for T212 sync', cls: 'a' },
   ])
   const logRef  = useRef(null)
   const chatRef = useRef(null)
 
-  const addLog = useCallback((msg, cls='') => {
-    const t = new Date().toTimeString().slice(0,5)
-    setLogs(l => [...l.slice(-99), { time:t, msg, cls }])
+  const addLog = useCallback((msg, cls = '') => {
+    const t = new Date().toTimeString().slice(0, 5)
+    setLogs(l => [...l.slice(-99), { time: t, msg, cls }])
   }, [])
 
   useEffect(() => {
@@ -284,132 +504,150 @@ export default function App() {
         t212('/equity/history/orders?limit=30'),
       ])
       setAccount(summary)
-      setPositions(Array.isArray(pos)       ? pos          : [])
-      setOrders(Array.isArray(ords)         ? ords         : [])
-      setHistory(Array.isArray(hist?.items) ? hist.items   : [])
+      setPositions(Array.isArray(pos) ? pos : [])
+      setOrders(Array.isArray(ords) ? ords : [])
+      setOrderHistory(Array.isArray(hist?.items) ? hist.items : [])
       setConnected(true)
-      addLog(`Synced — ${(Array.isArray(pos)?pos:[]).length} positions, ${(Array.isArray(ords)?ords:[]).length} orders`, 'g')
-    } catch(e) {
-      setError(e.message); addLog('Sync failed: '+e.message,'r'); setConnected(false)
+      addLog(`Synced — ${(Array.isArray(pos) ? pos : []).length} positions, ${(Array.isArray(ords) ? ords : []).length} orders`, 'g')
+    } catch (e) {
+      setError(e.message); addLog('Sync failed: ' + e.message, 'r'); setConnected(false)
     } finally { setLoading(false) }
   }, [addLog])
 
   const cancelOrder = async id => {
     try {
-      await t212(`/equity/orders/${id}`,'DELETE')
-      addLog(`Order ${id} cancelled`,'a'); fetchAll()
-    } catch(e) { addLog('Cancel failed: '+e.message,'r') }
+      await t212(`/equity/orders/${id}`, 'DELETE')
+      addLog(`Order ${id} cancelled`, 'a'); fetchAll()
+    } catch (e) { addLog('Cancel failed: ' + e.message, 'r') }
   }
 
   const runAgent = async () => {
     const msg = instruction.trim()
     setInstruction('')
-    if (msg) setChatDisplay(d => [...d, { role:'user', content:msg }])
+    const fullMsg = msg
+      ? `${msg}\n\nUse this trading strategy:\n${strategyPrompt}`
+      : `Run your full trading session.\n\nUse this trading strategy:\n${strategyPrompt}`
+    if (msg) setChatDisplay(d => [...d, { role: 'user', content: msg }])
     setAgentLoading(true)
     try {
-      const res = await fetch('/api/agent', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({
-          instruction: msg || 'Run your full trading session: scan the watchlist, review all positions, and execute trades where signals are strong.',
-          history: chatHistory,
-          dryRun,
-        }),
+      const res = await fetch('/api/external-agent', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ instruction: fullMsg, history: chatHistory, dryRun }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Agent error')
       data.agentLog?.forEach(l => {
         if (l.type === 'call') {
-          setChatDisplay(d => [...d, { role:'tool', content:`⟳ ${l.tool}(${JSON.stringify(l.input??{}).slice(0,70)})` }])
+          setChatDisplay(d => [...d, { role: 'tool', content: `⟳ ${l.tool}(${JSON.stringify(l.input ?? {}).slice(0, 60)})` }])
         }
       })
       data.trades?.forEach(t => {
         const qty = t.input?.quantity ?? 0
         setChatDisplay(d => [...d, {
-          role:'trade',
-          content:`${qty > 0 ? '▲ BUY' : '▼ SELL'} ${Math.abs(qty)} × ${t.input?.ticker} — ${t.input?.reason ?? t.tool}`,
+          role: 'trade',
+          content: `${qty > 0 ? '▲ BUY' : '▼ SELL'} ${Math.abs(qty)} × ${t.input?.ticker} — ${t.input?.reason ?? t.tool}`,
         }])
       })
-      setChatDisplay(d => [...d, { role:'agent', content:data.reply }])
+      setChatDisplay(d => [...d, { role: 'agent', content: data.reply }])
       setChatHistory(data.updatedHistory ?? [])
-      setLastRun(new Date().toTimeString().slice(0,5))
+      setLastRun(new Date().toTimeString().slice(0, 5))
       setTradesTotal(t => t + (data.trades?.length ?? 0))
       addLog(`Agent run complete — ${data.trades?.length ?? 0} trades, ${data.iterations} iterations`, 'g')
       if (!dryRun) fetchAll()
-    } catch(e) {
-      setChatDisplay(d => [...d, { role:'err', content:'✗ '+e.message }])
-      addLog('Agent error: '+e.message,'r')
+    } catch (e) {
+      setChatDisplay(d => [...d, { role: 'err', content: '✗ ' + e.message }])
+      addLog('Agent error: ' + e.message, 'r')
     } finally { setAgentLoading(false) }
   }
 
-  const totalValue = account?.totalValue ?? null
-  const available  = account?.cash?.availableToTrade ?? null
-  const invested   = account?.investments?.currentValue ?? null
-  const unrealised = account?.investments?.unrealizedProfitLoss ?? null
+  const totalValue  = account?.totalValue ?? null
+  const available   = account?.cash?.availableToTrade ?? null
+  const invested    = account?.investments?.currentValue ?? null
+  const unrealised  = account?.investments?.unrealizedProfitLoss ?? null
+  const pctChange   = totalValue && invested ? ((unrealised / (totalValue - unrealised)) * 100) : null
+  const isUp        = unrealised != null ? unrealised >= 0 : true
 
-  const filteredTx = txTab === 'current' ? orders
-    : txTab === 'past' ? history
-    : [...orders, ...history]
-
-  const navGroups = NAV.reduce((acc,n) => {
-    acc[n.group] = acc[n.group] ?? []; acc[n.group].push(n); return acc
-  }, {})
+  const allOrders = [...orders, ...orderHistory]
 
   return (
     <>
       <style>{CSS}</style>
       <div className="hub">
 
-        {/* SIDEBAR */}
+        {/* ── SIDEBAR ── */}
         <div className="sb">
           <div className="sb-logo">
-            <div className="sb-badge"><div className="sb-dot"/><span className="sb-name">PDT-1</span></div>
-            <div className="sb-sub">DAY TRADER HUB</div>
+            <div className="logo-mark">
+              <div className="logo-icon">P</div>
+              <div>
+                <div className="logo-name">PDT-1</div>
+              </div>
+            </div>
+            <div className="logo-sub">DAY TRADER HUB</div>
           </div>
-          <div className="sb-nav">
-            {Object.entries(navGroups).map(([grp,items]) => (
-              <div key={grp}>
-                <div className="sb-grp">{grp}</div>
-                {items.map(n => (
-                  <div key={n.id} className={`sb-item ${page===n.id?'on':''}`} onClick={() => setPage(n.id)}>
-                    <span style={{width:14,textAlign:'center'}}>{n.icon}</span>{n.label}
-                  </div>
-                ))}
+
+          <div className="sb-section">
+            <div className="sb-label">Navigation</div>
+            {NAV.map(n => (
+              <div
+                key={n.id}
+                className={`sb-item ${page === n.id ? 'active' : ''}`}
+                onClick={() => setPage(n.id)}
+              >
+                <span className="sb-icon">{n.icon}</span>
+                {n.label}
               </div>
             ))}
           </div>
-          <div className="ap">
-            <div className="ap-lbl">AGENT CONTROL</div>
-            <div className="ap-row">
-              <span className="ap-name">PDT-1</span>
-              <button className={`toggle ${agentOn?'on':'off'}`}
-                onClick={() => { setAgentOn(a=>!a); addLog(`Agent ${agentOn?'stopped':'started'}`, agentOn?'a':'g') }}>
-                <div className="t-k"/>
-              </button>
-            </div>
-            <div className="ap-st">
-              <div className={`pulse ${agentOn?'':'off'}`}/>
-              <span className={`ap-stlbl ${agentOn?'':'off'}`}>{agentOn ? (dryRun ? 'DRY RUN' : 'LIVE TRADING') : 'STOPPED'}</span>
+
+          <div className="sb-footer">
+            <div className="agent-pill">
+              <div className="agent-pill-top">
+                <span className="agent-pill-name">Agent PDT-1</span>
+                <div className="ap-status">
+                  <div className={`dot ${agentOn ? 'dot-green' : 'dot-gray'}`}/>
+                  <span style={{ color: agentOn ? 'var(--accent)' : 'var(--txt3)', fontFamily: 'var(--mono)', fontSize: 10 }}>
+                    {agentOn ? (dryRun ? 'DRY RUN' : 'LIVE') : 'OFFLINE'}
+                  </span>
+                </div>
+              </div>
+              <div className="toggle-wrap">
+                <button
+                  className={`toggle ${agentOn ? 'on' : 'off'}`}
+                  onClick={() => { setAgentOn(a => !a); addLog(`Agent ${agentOn ? 'stopped' : 'started'}`, agentOn ? 'a' : 'g') }}
+                >
+                  <div className="t-k"/>
+                </button>
+                <span className="toggle-label">{agentOn ? 'Running' : 'Start agent'}</span>
+              </div>
             </div>
           </div>
         </div>
 
-        {/* MAIN */}
+        {/* ── MAIN ── */}
         <div className="main">
           <div className="topbar">
-            <div className="tb-l">
-              <span className="tb-title">{NAV.find(n=>n.id===page)?.label?.toUpperCase()}</span>
-              <span className={dryRun ? 'env-demo' : 'env-live'}>{dryRun ? '◯ DRY RUN' : '⬤ LIVE'}</span>
-              {connected && <span className="conn-ok">✓ T212</span>}
-              {lastRun && <span style={{fontSize:10,color:'var(--txt3)',fontFamily:'var(--mono)'}}>last run {lastRun}</span>}
+            <div className="tb-left">
+              <span className="tb-title">{NAV.find(n => n.id === page)?.label}</span>
+              <span className={`tb-badge ${dryRun ? 'badge-demo' : 'badge-live'}`}>
+                {dryRun ? 'Demo Mode' : '● Live Trading'}
+              </span>
+              {connected && <span className="tb-badge badge-conn">✓ T212 Connected</span>}
+              {lastRun && <span style={{ fontSize: 10, color: 'var(--txt3)', fontFamily: 'var(--mono)' }}>Last run {lastRun}</span>}
             </div>
-            <div className="tb-r">
-              <button className="btn" onClick={fetchAll} disabled={loading}>{loading?'...':'⟳'} SYNC</button>
-              <button className="btn amber" onClick={() => { setPage('agent'); runAgent() }} disabled={agentLoading}>
-                {agentLoading ? '...' : '⬡ RUN AGENT'}
+            <div className="tb-right">
+              <button className="btn" onClick={fetchAll} disabled={loading}>
+                {loading ? <><div className="spin"/>Syncing</> : '⟳ Sync'}
               </button>
-              <button className={`btn ${agentOn?'danger':'primary'}`}
-                onClick={() => { setAgentOn(a=>!a); addLog(`Agent ${agentOn?'stopped':'started'}`,agentOn?'a':'g') }}>
-                {agentOn ? '■ STOP' : '▶ START'}
+              <button className="btn btn-accent" onClick={() => { setPage('agent'); runAgent() }} disabled={agentLoading}>
+                {agentLoading ? '...' : '⬡ Run Agent'}
+              </button>
+              <button
+                className={`btn ${agentOn ? 'btn-danger' : 'btn-accent'}`}
+                onClick={() => { setAgentOn(a => !a); addLog(`Agent ${agentOn ? 'stopped' : 'started'}`, agentOn ? 'a' : 'g') }}
+              >
+                {agentOn ? '■ Stop' : '▶ Start'}
               </button>
             </div>
           </div>
@@ -419,157 +657,126 @@ export default function App() {
           {/* ══ DASHBOARD ══ */}
           {page === 'dashboard' && (
             <div className="content">
-              <div className="metrics">
-                <div className="metric">
-                  <div className="m-lbl">PORTFOLIO VALUE</div>
-                  <div className="m-val">{connected&&totalValue!=null?fmt(totalValue):'—'}</div>
-                  <div className="m-sub">total account value</div>
-                </div>
-                <div className="metric">
-                  <div className="m-lbl">UNREALISED P&L</div>
-                  <div className={`m-val ${unrealised!=null?(unrealised>=0?'g':'r'):''}`}>
-                    {connected&&unrealised!=null?fmtPnl(unrealised).str:'—'}
+
+              {/* Hero card */}
+              <div className="hero-card">
+                <div className="hero-glow"/>
+                <div className="hero-top">
+                  <div className="hero-label">Total Portfolio Value</div>
+                  <div className="period-tabs">
+                    {['W','M','Y'].map(p => (
+                      <div key={p} className={`period-tab ${period === p ? 'active' : ''}`} onClick={() => setPeriod(p)}>
+                        {p === 'W' ? 'Week' : p === 'M' ? 'Month' : 'Year'}
+                      </div>
+                    ))}
                   </div>
-                  <div className="m-sub">open positions</div>
                 </div>
-                <div className="metric">
-                  <div className="m-lbl">OPEN POSITIONS</div>
-                  <div className="m-val">{connected?positions.length:'—'}</div>
-                  <div className="m-sub">{connected?`${orders.length} pending orders`:'not connected'}</div>
+                <div className="hero-value">{connected && totalValue != null ? fmt(totalValue) : '£—'}</div>
+                <div className={`hero-change ${isUp ? 'up' : 'down'}`}>
+                  {isUp ? '▲' : '▼'}
+                  {connected && unrealised != null ? fmt(Math.abs(unrealised)) : '—'}
+                  <span style={{ opacity: .6, fontSize: 12 }}>
+                    {connected && pctChange != null ? `(${fmtPct(pctChange)})` : ''}
+                  </span>
                 </div>
-                <div className="metric">
-                  <div className="m-lbl">AGENT TRADES</div>
-                  <div className="m-val g">{tradesTotal}</div>
-                  <div className="m-sub g">{dryRun?'dry run mode':'live mode'}</div>
+                <div className="hero-sub">
+                  {period === 'W' ? 'This week' : period === 'M' ? 'This month' : 'This year'} · Unrealised P&L
+                </div>
+
+                <div className="hero-metrics">
+                  <div className="hm">
+                    <div className="hm-label">Available Cash</div>
+                    <div className="hm-val">{connected && available != null ? fmt(available) : '—'}</div>
+                  </div>
+                  <div className="hm">
+                    <div className="hm-label">Invested</div>
+                    <div className="hm-val">{connected && invested != null ? fmt(invested) : '—'}</div>
+                  </div>
+                  <div className="hm">
+                    <div className="hm-label">Open Positions</div>
+                    <div className="hm-val">{connected ? positions.length : '—'}</div>
+                  </div>
+                  <div className="hm">
+                    <div className="hm-label">Agent Trades</div>
+                    <div className={`hm-val ${tradesTotal > 0 ? 'g' : ''}`}>{tradesTotal}</div>
+                  </div>
                 </div>
               </div>
 
-              <div className="g2">
-                {/* Transactions */}
+              <div className="grid-2">
+                {/* Positions */}
                 <div className="panel">
-                  <div className="ph">
-                    <span className="ph-t"><div className="ph-dot"/>TRANSACTIONS</span>
-                    <div className="tabs">
-                      {['all','current','past'].map(t=>(
-                        <div key={t} className={`tab ${txTab===t?'on':''}`} onClick={()=>setTxTab(t)}>{t.toUpperCase()}</div>
-                      ))}
-                    </div>
+                  <div className="panel-header">
+                    <div className="panel-title"><div className="panel-dot"/>Open Positions</div>
+                    <span style={{ fontSize: 10, color: 'var(--txt3)', fontFamily: 'var(--mono)' }}>{positions.length} active</span>
                   </div>
-                  <div className="tbl-wrap">
-                    {loading ? <div className="spin-wrap"><div className="spin"/>Loading...</div>
-                    : filteredTx.length===0 ? <div className="empty">{connected?'No transactions':'Run SYNC to load data'}</div>
-                    : <table>
-                        <thead><tr><th>TICKER</th><th>SIDE</th><th>QTY</th><th>PRICE</th><th>P&L</th><th>STATUS</th><th>TIME</th><th></th></tr></thead>
-                        <tbody>
-                          {filteredTx.slice(0,10).map((tx,i) => {
-                            const qty   = tx.quantity ?? tx.filledQuantity ?? 0
-                            const price = tx.limitPrice ?? tx.fillPrice ?? tx.stopPrice ?? null
-                            const side  = qty < 0 ? 'sell' : 'buy'
-                            const pnl   = tx.filledValue!=null ? fmtPnl(tx.filledValue-(tx.filledQuantity??0)*(tx.fillPrice??0)) : null
-                            const time  = tx.dateCreated ? new Date(tx.dateCreated).toTimeString().slice(0,5) : '—'
-                            const isOpen= !tx.dateExecuted && !tx.dateModified
-                            return <tr key={i}>
-                              <td><span className="tk">{(tx.ticker??'').replace('_US_EQ','')}</span></td>
-                              <td><span className={`tag tag-${side}`}>{side.toUpperCase()}</span></td>
-                              <td>{Math.abs(qty)}</td>
-                              <td>{price?fmt(price):'MKT'}</td>
-                              <td><span className={pnl?.cls??'neu'}>{pnl?.str??'—'}</span></td>
-                              <td><span className={`tag ${isOpen?'tag-open':'tag-done'}`}>{isOpen?'OPEN':'FILLED'}</span></td>
-                              <td style={{color:'var(--txt3)'}}>{time}</td>
-                              <td>{isOpen && <button className="btn danger" style={{fontSize:9,padding:'2px 5px'}} onClick={()=>cancelOrder(tx.id)}>✕</button>}</td>
-                            </tr>
-                          })}
-                        </tbody>
-                      </table>
-                    }
-                  </div>
+                  {loading ? <div className="spin-wrap"><div className="spin"/>Loading…</div>
+                  : positions.length === 0
+                    ? <div className="empty">{connected ? 'No open positions' : 'Sync to load data'}</div>
+                    : positions.slice(0, 6).map((p, i) => {
+                        const pnl   = p.ppl ?? p.unrealizedProfitLoss ?? 0
+                        const pnlPct = p.averagePrice ? (pnl / (p.averagePrice * p.quantity)) * 100 : 0
+                        return (
+                          <div className="pos-item" key={i}>
+                            <div className="pos-left">
+                              <div className="pos-ticker">{(p.ticker ?? '').replace('_US_EQ', '')}</div>
+                              <div className="pos-detail">{p.quantity} shares · avg {fmt(p.averagePrice)}</div>
+                            </div>
+                            <div className="pos-right">
+                              <div className={`pos-pnl ${pnl >= 0 ? 'pos' : 'neg'}`}>{fmtPnl(pnl).str}</div>
+                              <div className={`pos-pct ${pnl >= 0 ? 'pos' : 'neg'}`}>{fmtPct(pnlPct)}</div>
+                            </div>
+                          </div>
+                        )
+                      })
+                  }
                 </div>
 
                 {/* Right col */}
                 <div className="col">
-                  {/* Strategies quick view */}
+                  {/* Recent orders */}
                   <div className="panel">
-                    <div className="ph"><span className="ph-t"><div className="ph-dot"/>STRATEGIES</span>
-                      <button className="btn" style={{fontSize:9,padding:'3px 7px'}} onClick={()=>setPage('strategies')}>MANAGE</button>
+                    <div className="panel-header">
+                      <div className="panel-title"><div className="panel-dot amber"/>Recent Orders</div>
+                      <button className="btn" style={{ fontSize: 9, padding: '3px 8px' }} onClick={() => setPage('transactions')}>View all</button>
                     </div>
-                    {strategies.map(s=>(
-                      <div className="strat-row" key={s.id}>
-                        <div><div className="s-name">{s.name}</div><div className="s-meta">{s.meta}</div></div>
-                        <div className="s-r">
-                          <button className={`sm-t ${s.on?'on':'off'}`}
-                            onClick={()=>setStrategies(ss=>ss.map(x=>x.id===s.id?{...x,on:!x.on}:x))}>
-                            <div className="sm-k"/>
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                    {allOrders.length === 0
+                      ? <div className="empty" style={{ padding: 16 }}>{connected ? 'No orders' : 'Sync first'}</div>
+                      : allOrders.slice(0, 4).map((tx, i) => {
+                          const qty  = tx.quantity ?? tx.filledQuantity ?? 0
+                          const side = qty < 0 ? 'sell' : 'buy'
+                          const price = tx.limitPrice ?? tx.fillPrice ?? null
+                          return (
+                            <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 16px', borderBottom: i < 3 ? '1px solid var(--bdr)' : 'none' }}>
+                              <div>
+                                <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--txt)', fontFamily: 'var(--sans)' }}>{(tx.ticker ?? '').replace('_US_EQ', '')}</div>
+                                <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--txt3)', marginTop: 2 }}>{Math.abs(qty)} shares</div>
+                              </div>
+                              <div style={{ textAlign: 'right' }}>
+                                <span className={`tag tag-${side}`}>{side.toUpperCase()}</span>
+                                <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--txt3)', marginTop: 4 }}>{price ? fmt(price) : 'MKT'}</div>
+                              </div>
+                            </div>
+                          )
+                        })
+                    }
                   </div>
-                  {/* Risk quick view */}
+
+                  {/* Agent log */}
                   <div className="panel">
-                    <div className="ph"><span className="ph-t"><div className="ph-dot a"/>RISK CONFIG</span>
-                      <button className="btn" style={{fontSize:9,padding:'3px 7px'}} onClick={()=>setPage('risk')}>EDIT</button>
+                    <div className="panel-header">
+                      <div className="panel-title"><div className="panel-dot blue"/>Agent Log</div>
+                      <button className="btn" style={{ fontSize: 9, padding: '3px 8px' }} onClick={() => setLogs([])}>Clear</button>
                     </div>
-                    {RISK_CONFIG.slice(0,4).map((r,i)=>(
-                      <div className="info-row" key={i}>
-                        <span className="info-key">{r.key}</span>
-                        <span className={`info-val ${r.warn?'warn':''}`}>{r.val}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Positions + chart */}
-              <div className="g2b">
-                <div className="panel">
-                  <div className="ph">
-                    <span className="ph-t"><div className="ph-dot"/>OPEN POSITIONS</span>
-                    <span style={{fontSize:10,color:'var(--txt3)',fontFamily:'var(--mono)'}}>{positions.length} ACTIVE</span>
-                  </div>
-                  {loading ? <div className="spin-wrap"><div className="spin"/>Loading...</div>
-                  : positions.length===0 ? <div className="empty">{connected?'No open positions':'Connect T212'}</div>
-                  : positions.slice(0,6).map((p,i)=>{
-                      const pnl    = p.ppl ?? p.unrealizedProfitLoss ?? 0
-                      const maxPnl = Math.max(...positions.map(x=>Math.abs(x.ppl??0)),1)
-                      const barW   = Math.min(100,(Math.abs(pnl)/maxPnl)*100)
-                      return <div className="pos-row" key={i}>
-                        <div>
-                          <div className="pos-tk">{(p.ticker??'').replace('_US_EQ','')}</div>
-                          <div className="pos-det">{p.quantity} shares · avg {fmt(p.averagePrice)}</div>
+                    <div className="log-body" ref={logRef}>
+                      {logs.map((l, i) => (
+                        <div className="log-line" key={i}>
+                          <span className="log-t">{l.time}</span>
+                          <span className={`log-${l.cls || 'txt2'}`} style={{ color: !l.cls ? 'var(--txt2)' : undefined }}>{l.msg}</span>
                         </div>
-                        <div className="mini-bar"><div className="mini-fill" style={{width:barW+'%',background:pnl>=0?'var(--g)':'var(--r)'}}/></div>
-                        <div className={`pos-pnl ${pnl>=0?'pos':'neg'}`}>{fmtPnl(pnl).str}</div>
-                      </div>
-                    })
-                  }
-                </div>
-                <div className="panel">
-                  <div className="ph"><span className="ph-t"><div className="ph-dot"/>WEEKLY P&L</span></div>
-                  <div className="chart-bars">
-                    {[{d:'MON',h:60,pos:true},{d:'TUE',h:95,pos:true},{d:'WED',h:40,pos:false},{d:'THU',h:110,pos:true},{d:'FRI',h:80,pos:true}].map(b=>(
-                      <div className="bar-col" key={b.d}>
-                        <div className="bar-body" style={{height:b.h*.77+'px',background:b.pos?'var(--g2)':'var(--r)',opacity:.85}}/>
-                        <span className="bar-lbl">{b.d}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div className="chart-sub">+£1,240 THIS WEEK</div>
-                </div>
-              </div>
-
-              {/* Agent log */}
-              <div className="panel">
-                <div className="ph">
-                  <span className="ph-t"><div className="ph-dot b"/>AGENT LOG</span>
-                  <button className="btn" style={{fontSize:9}} onClick={()=>setLogs([])}>CLEAR</button>
-                </div>
-                <div className="log-body" ref={logRef}>
-                  {logs.map((l,i)=>(
-                    <div className="log-line" key={i}>
-                      <span className="log-t">{l.time}</span>
-                      <span className={`log-m ${l.cls}`}>{l.msg}</span>
+                      ))}
                     </div>
-                  ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -578,192 +785,208 @@ export default function App() {
           {/* ══ AI AGENT ══ */}
           {page === 'agent' && (
             <div className="content">
-              <div className="panel">
-                <div className="ph">
-                  <span className="ph-t"><div className="ph-dot"/>AI AGENT — PDT-1</span>
-                  <div style={{display:'flex',gap:8,alignItems:'center'}}>
-                    <span style={{fontSize:10,color:dryRun?'var(--a)':'var(--g)',fontFamily:'var(--mono)'}}>
-                      {dryRun ? '⚠ DRY RUN' : '⬤ LIVE EXECUTION'}
-                    </span>
-                    <button className="btn" style={{fontSize:9}} onClick={()=>{setChatDisplay([]);setChatHistory([])}}>CLEAR</button>
-                  </div>
-                </div>
-
-                {/* Agent status bar */}
-                <div className="agent-banner">
-                  <div className="ab-item">STRATEGIES <span className="ab-val g">{strategies.filter(s=>s.on).length}/{strategies.length} active</span></div>
-                  <div className="ab-item">WATCHLIST <span className="ab-val">{WATCHLIST.length} tickers</span></div>
-                  <div className="ab-item">LAST RUN <span className="ab-val">{lastRun ?? '—'}</span></div>
-                  <div className="ab-item">TRADES <span className="ab-val g">{tradesTotal}</span></div>
-                  <div className="ab-item">MODE <span className={`ab-val ${dryRun?'a':'g'}`}>{dryRun?'DRY RUN':'LIVE'}</span></div>
-                </div>
-
-                <div className="agent-chat" ref={chatRef}>
-                  {chatDisplay.length===0 && (
-                    <div className="empty" style={{marginTop:60,lineHeight:2}}>
-                      Agent ready. Try one of these:<br/>
-                      <span style={{color:'var(--g2)',fontFamily:'var(--mono)',fontSize:10}}>
-                        "Run a full trading session"<br/>
-                        "Scan the watchlist and show me signals"<br/>
-                        "Review my positions and set stop-losses"<br/>
-                        "Close any positions down more than 5%"
+              <div className="agent-layout">
+                {/* Chat panel */}
+                <div className="panel">
+                  <div className="panel-header">
+                    <div className="panel-title"><div className="panel-dot"/>AI Agent — PDT-1</div>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                      <span style={{ fontSize: 10, color: dryRun ? 'var(--amber)' : 'var(--accent)', fontFamily: 'var(--mono)' }}>
+                        {dryRun ? '◯ Dry Run' : '● Live'}
                       </span>
+                      <button className="btn" style={{ fontSize: 9, padding: '3px 8px' }} onClick={() => { setChatDisplay([]); setChatHistory([]) }}>Clear</button>
                     </div>
-                  )}
-                  {chatDisplay.map((m,i)=>(
-                    <div key={i} className={`chat-msg ${m.role}`}>{m.content}</div>
-                  ))}
-                  {agentLoading && (
-                    <div className="chat-msg agent">
-                      <div className="spin-wrap" style={{padding:0}}><div className="spin"/>Agent scanning watchlist...</div>
+                  </div>
+
+                  <div className="chat-box" ref={chatRef}>
+                    {chatDisplay.length === 0 && (
+                      <div className="empty" style={{ marginTop: 40 }}>
+                        Agent ready. Try asking:<br/>
+                        <span style={{ color: 'var(--acc2)', fontFamily: 'var(--mono)', fontSize: 10 }}>
+                          "Run a full trading session"<br/>
+                          "What signals do you see right now?"<br/>
+                          "Review my positions and adjust stop-losses"<br/>
+                          "Close anything down more than 5%"
+                        </span>
+                      </div>
+                    )}
+                    {chatDisplay.map((m, i) => (
+                      <div key={i} className={`chat-msg ${m.role}`}>{m.content}</div>
+                    ))}
+                    {agentLoading && (
+                      <div className="chat-msg agent">
+                        <div className="spin-wrap" style={{ padding: 0 }}><div className="spin"/>Analysing market…</div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="chat-footer">
+                    <div className="dryrun-row">
+                      <button className={`toggle ${!dryRun ? 'on' : 'off'}`} style={{ width: 32, height: 18 }} onClick={() => setDryRun(d => !d)}>
+                        <div className="t-k" style={{ width: 12, height: 12 }}/>
+                      </button>
+                      <span>{dryRun ? 'Dry run — no real orders will be placed' : '⚠ Live — agent WILL place real orders'}</span>
                     </div>
-                  )}
-                </div>
-
-                <div className="dryrun-row">
-                  <button className={`sm-t ${!dryRun?'on':'off'}`} onClick={()=>setDryRun(d=>!d)}>
-                    <div className="sm-k"/>
-                  </button>
-                  <span>{dryRun ? 'Dry run — agent will NOT place real orders' : '⚠ Live — agent WILL place real orders on T212'}</span>
-                </div>
-
-                <div className="chat-input-row">
-                  <input
-                    className="chat-input"
-                    placeholder="Give the agent an instruction, or press Run to do a full session scan..."
-                    value={instruction}
-                    onChange={e=>setInstruction(e.target.value)}
-                    onKeyDown={e=>e.key==='Enter'&&!agentLoading&&runAgent()}
-                  />
-                  <button className="btn primary" onClick={runAgent} disabled={agentLoading}>
-                    {agentLoading?'...':'▶ RUN'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Watchlist */}
-              <div className="panel">
-                <div className="ph"><span className="ph-t"><div className="ph-dot b"/>WATCHLIST</span>
-                  <span style={{fontSize:10,color:'var(--txt3)',fontFamily:'var(--mono)'}}>10 TICKERS · SCANNED EACH RUN</span>
-                </div>
-                <div className="tbl-wrap">
-                  <table>
-                    <thead><tr><th>TICKER</th><th>STRATEGY COVERAGE</th><th>SIGNAL (LAST RUN)</th></tr></thead>
-                    <tbody>
-                      {WATCHLIST.map((tk,i)=>(
-                        <tr key={i}>
-                          <td><span className="tk">{tk.replace('_US_EQ','')}</span></td>
-                          <td style={{color:'var(--txt3)',fontSize:10}}>Momentum · Reversion · RSI/MACD · News</td>
-                          <td><span className="wl-signal wl-HOLD">PENDING SCAN</span></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* ══ STRATEGIES ══ */}
-          {page === 'strategies' && (
-            <div className="content">
-              <div className="panel">
-                <div className="ph"><span className="ph-t"><div className="ph-dot"/>STRATEGY MANAGER</span></div>
-                {strategies.map(s=>(
-                  <div className="strat-row" key={s.id}>
-                    <div><div className="s-name">{s.name}</div><div className="s-meta">{s.meta}</div></div>
-                    <div className="s-r">
-                      <button className={`toggle ${s.on?'on':'off'}`}
-                        onClick={()=>{setStrategies(ss=>ss.map(x=>x.id===s.id?{...x,on:!x.on}:x));addLog(`Strategy "${s.name}" ${s.on?'disabled':'enabled'}`,s.on?'a':'g')}}>
-                        <div className="t-k"/>
+                    <div className="chat-input-row">
+                      <input
+                        className="chat-input"
+                        placeholder="Instruction to the agent, or press Run for a full session…"
+                        value={instruction}
+                        onChange={e => setInstruction(e.target.value)}
+                        onKeyDown={e => e.key === 'Enter' && !agentLoading && runAgent()}
+                      />
+                      <button className="btn btn-accent" onClick={runAgent} disabled={agentLoading}>
+                        {agentLoading ? '…' : '▶ Run'}
                       </button>
                     </div>
                   </div>
-                ))}
-              </div>
-              <div className="panel">
-                <div className="ph"><span className="ph-t"><div className="ph-dot b"/>HOW SIGNALS ARE SCORED</span></div>
-                {[
-                  ['Momentum score',    'SMA5>SMA20 (+1), SMA5>SMA20>SMA50 (+2), MACD>0 (+1)'],
-                  ['Mean reversion',    'RSI<35 (+2), RSI<45 (+1), RSI>65 (-2), RSI>55 (-1)'],
-                  ['MACD',              'MACD line positive (+1), negative (-1)'],
-                  ['Trend alignment',   'SMA5>SMA20>SMA50 (+2), opposite (-2)'],
-                  ['STRONG_BUY',        'Total score ≥ 4 → execute trade (aggressive)'],
-                  ['BUY',               'Total score ≥ 2 → execute trade (standard)'],
-                  ['HOLD',              'Score -1 to +1 → no action'],
-                  ['SELL/STRONG_SELL',  'Score ≤ -2 → close position if held'],
-                ].map(([k,v],i)=>(
-                  <div className="info-row" key={i}>
-                    <span className="info-key">{k}</span>
-                    <span style={{fontSize:10,color:'var(--txt2)',fontFamily:'var(--mono)',textAlign:'right',maxWidth:200}}>{v}</span>
+                </div>
+
+                {/* Right stats */}
+                <div className="agent-stats">
+                  <div className="stat-card">
+                    <div className="stat-label">Trades This Session</div>
+                    <div className="stat-value">{tradesTotal}</div>
+                    <div className="stat-sub">{dryRun ? 'dry run mode' : 'live execution'}</div>
                   </div>
-                ))}
+                  <div className="stat-card">
+                    <div className="stat-label">Watchlist</div>
+                    <div className="stat-value">{WATCHLIST.length}</div>
+                    <div className="stat-sub">tickers monitored</div>
+                  </div>
+                  <div className="stat-card">
+                    <div className="stat-label">Last Run</div>
+                    <div className="stat-value" style={{ fontSize: 18 }}>{lastRun ?? '—'}</div>
+                    <div className="stat-sub">today</div>
+                  </div>
+
+                  {/* Strategy prompt preview */}
+                  <div className="panel">
+                    <div className="panel-header">
+                      <div className="panel-title"><div className="panel-dot"/>Strategy</div>
+                      <button className="btn" style={{ fontSize: 9, padding: '3px 8px' }} onClick={() => setPage('strategies')}>Edit</button>
+                    </div>
+                    <div style={{ padding: '12px 16px', fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--txt3)', lineHeight: 1.7, maxHeight: 120, overflow: 'hidden', position: 'relative' }}>
+                      {strategyPrompt.slice(0, 160)}…
+                      <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, height: 32, background: 'linear-gradient(transparent, var(--bg1))' }}/>
+                    </div>
+                  </div>
+
+                  {/* Watchlist */}
+                  <div className="panel">
+                    <div className="panel-header">
+                      <div className="panel-title"><div className="panel-dot blue"/>Watchlist</div>
+                    </div>
+                    <div style={{ padding: '8px 0' }}>
+                      {WATCHLIST.map((tk, i) => (
+                        <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 16px' }}>
+                          <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--txt)', fontFamily: 'var(--sans)' }}>{tk.replace('_US_EQ', '')}</span>
+                          <span className="wl-signal sig-hold">—</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           )}
 
-          {/* ══ RISK ══ */}
-          {page === 'risk' && (
+          {/* ══ STRATEGIES (now a prompt editor) ══ */}
+          {page === 'strategies' && (
             <div className="content">
               <div className="panel">
-                <div className="ph"><span className="ph-t"><div className="ph-dot a"/>RISK CONTROLS — AGGRESSIVE PROFILE</span></div>
-                {RISK_CONFIG.map((r,i)=>(
-                  <div className="info-row" key={i}>
-                    <span className="info-key">{r.key}</span>
-                    <span className={`info-val ${r.warn?'warn':''}`}>{r.val}</span>
+                <div className="panel-header">
+                  <div className="panel-title"><div className="panel-dot"/>Trading Strategy Prompt</div>
+                  <button className="btn btn-accent" style={{ fontSize: 10 }} onClick={() => addLog('Strategy saved', 'g')}>Save</button>
+                </div>
+                <div className="strategy-section">
+                  <div className="strategy-hint">
+                    Write plain English instructions describing how the agent should trade. This prompt is sent with every agent run and shapes all trading decisions.
                   </div>
-                ))}
+                  <textarea
+                    className="strategy-textarea"
+                    value={strategyPrompt}
+                    onChange={e => setStrategyPrompt(e.target.value)}
+                    rows={10}
+                  />
+                  <div>
+                    <div style={{ fontSize: 10, fontFamily: 'var(--mono)', color: 'var(--txt3)', marginBottom: 8, letterSpacing: '.08em' }}>QUICK PRESETS</div>
+                    <div className="preset-chips">
+                      {PRESET_PROMPTS.map((p, i) => (
+                        <div
+                          key={i}
+                          className="preset-chip"
+                          onClick={() => setStrategyPrompt(p.text)}
+                        >
+                          {p.label}
+                        </div>
+                      ))}
+                      <div className="preset-chip" onClick={() => setStrategyPrompt(DEFAULT_STRATEGY_PROMPT)}>
+                        ↺ Reset default
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <div className="panel" style={{background:'var(--rd)',border:'1px solid rgba(255,68,68,.2)'}}>
-                <div className="ph"><span className="ph-t"><div className="ph-dot r"/>IMPORTANT DISCLAIMER</span></div>
-                <div style={{padding:'12px 14px',fontSize:11,color:'var(--r)',fontFamily:'var(--sans)',lineHeight:1.7}}>
-                  This agent uses real money on your Trading 212 Invest account. Automated trading carries significant risk of loss. Always test in Dry Run mode first. The agent's risk controls are enforced via AI instructions — they are not a guaranteed hard technical limit. You are responsible for all trades placed.
+
+              <div className="panel">
+                <div className="panel-header">
+                  <div className="panel-title"><div className="panel-dot blue"/>Tips for writing a good strategy</div>
+                </div>
+                <div style={{ padding: '14px 18px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {[
+                    ['Be specific about entry conditions', 'Mention indicators like RSI, MACD, SMA crossovers, or news sentiment rather than vague terms like "good signals".'],
+                    ['Set position sizing rules', 'Tell the agent what % of portfolio to use per trade, and the maximum number of concurrent positions.'],
+                    ['Always include a stop-loss rule', 'Without one, the agent may hold losing positions indefinitely. E.g. "set stop-loss at 6% below entry".'],
+                    ['Specify risk tolerance', 'Mention how much total portfolio loss should trigger a halt. E.g. "stop all trading if daily loss exceeds 15%".'],
+                    ['State cash reserve requirements', 'E.g. "always keep at least 20% cash available" prevents the agent from being fully invested.'],
+                  ].map(([title, desc], i) => (
+                    <div key={i} style={{ borderLeft: '2px solid var(--bdr2)', paddingLeft: 14 }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--txt)', marginBottom: 3 }}>{title}</div>
+                      <div style={{ fontSize: 11, color: 'var(--txt3)', fontFamily: 'var(--mono)', lineHeight: 1.6 }}>{desc}</div>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
           )}
 
-          {/* ══ ALERTS ══ */}
-          {page === 'alerts' && (
+          {/* ══ POSITIONS ══ */}
+          {page === 'positions' && (
             <div className="content">
               <div className="panel">
-                <div className="ph"><span className="ph-t"><div className="ph-dot b"/>EMAIL ALERTS — RESEND</span></div>
-                <div style={{padding:'14px',display:'flex',flexDirection:'column',gap:12}}>
-                  <div><div className="inp-label">RESEND_API_KEY (set in Vercel env vars)</div><input className="inp" type="password" placeholder="re_xxxxxxxxxxxx" readOnly/></div>
-                  <div><div className="inp-label">ALERT_EMAIL</div><input className="inp" type="email" placeholder="you@email.com" readOnly/></div>
-                  <div><div className="inp-label">ALERT_FROM_EMAIL</div><input className="inp" placeholder="alerts@yourdomain.com" readOnly/></div>
-                  <div style={{fontSize:10,color:'var(--txt3)',fontFamily:'var(--mono)'}}>
-                    Sign up free at resend.com → get API key → add to Vercel env vars → redeploy
-                  </div>
+                <div className="panel-header">
+                  <div className="panel-title"><div className="panel-dot"/>Open Positions</div>
+                  <span style={{ fontSize: 10, color: 'var(--txt3)', fontFamily: 'var(--mono)' }}>{positions.length} active</span>
                 </div>
-              </div>
-              <div className="panel">
-                <div className="ph"><span className="ph-t"><div className="ph-dot b"/>SMS ALERTS — TWILIO</span></div>
-                <div style={{padding:'14px',display:'flex',flexDirection:'column',gap:12}}>
-                  <div><div className="inp-label">TWILIO_ACCOUNT_SID (set in Vercel env vars)</div><input className="inp" type="password" placeholder="ACxxxxxxxxxxxxxxxxx" readOnly/></div>
-                  <div><div className="inp-label">TWILIO_AUTH_TOKEN</div><input className="inp" type="password" placeholder="your auth token" readOnly/></div>
-                  <div><div className="inp-label">TWILIO_FROM_PHONE</div><input className="inp" placeholder="+14155551234" readOnly/></div>
-                  <div><div className="inp-label">ALERT_PHONE</div><input className="inp" placeholder="+447700900000" readOnly/></div>
-                  <div style={{fontSize:10,color:'var(--txt3)',fontFamily:'var(--mono)'}}>
-                    Sign up at twilio.com → free trial includes test SMS credits
-                  </div>
-                </div>
-              </div>
-              <div className="panel">
-                <div className="ph"><span className="ph-t"><div className="ph-dot"/>ALERT TRIGGERS</span></div>
-                {[
-                  ['Every trade placed',       'Immediate — BUY/SELL with ticker, qty, price, reason'],
-                  ['Stop-loss triggered',       'Immediate — which position, loss amount'],
-                  ['Daily loss > 10%',          'Warning alert — agent continues'],
-                  ['Daily loss > 15%',          'Critical — agent halts all trading'],
-                  ['End of session summary',    'Full P&L, trades placed, watchlist scores'],
-                  ['Cron run complete',         'Every 15 min during market hours'],
-                ].map(([k,v],i)=>(
-                  <div className="info-row" key={i}>
-                    <span className="info-key">{k}</span>
-                    <span style={{fontSize:10,color:'var(--txt2)',textAlign:'right',maxWidth:220,fontFamily:'var(--sans)'}}>{v}</span>
-                  </div>
-                ))}
+                {loading
+                  ? <div className="spin-wrap"><div className="spin"/>Loading…</div>
+                  : positions.length === 0
+                    ? <div className="empty">{connected ? 'No open positions' : 'Run Sync to load data'}</div>
+                    : <div className="tbl-wrap">
+                        <table>
+                          <thead>
+                            <tr><th>Ticker</th><th>Qty</th><th>Avg Price</th><th>Current</th><th>P&L</th><th>P&L %</th></tr>
+                          </thead>
+                          <tbody>
+                            {positions.map((p, i) => {
+                              const pnl = p.ppl ?? p.unrealizedProfitLoss ?? 0
+                              const pnlPct = p.averagePrice ? (pnl / (p.averagePrice * p.quantity)) * 100 : 0
+                              return (
+                                <tr key={i}>
+                                  <td><span className="tk">{(p.ticker ?? '').replace('_US_EQ', '')}</span></td>
+                                  <td>{p.quantity}</td>
+                                  <td>{fmt(p.averagePrice)}</td>
+                                  <td>{fmt(p.currentPrice)}</td>
+                                  <td><span className={pnl >= 0 ? 'pos' : 'neg'}>{fmtPnl(pnl).str}</span></td>
+                                  <td><span className={pnl >= 0 ? 'pos' : 'neg'}>{fmtPct(pnlPct)}</span></td>
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                }
               </div>
             </div>
           )}
@@ -772,59 +995,127 @@ export default function App() {
           {page === 'transactions' && (
             <div className="content">
               <div className="panel">
-                <div className="ph">
-                  <span className="ph-t"><div className="ph-dot"/>ALL TRANSACTIONS</span>
-                  <div className="tabs">
-                    {['all','current','past'].map(t=>(
-                      <div key={t} className={`tab ${txTab===t?'on':''}`} onClick={()=>setTxTab(t)}>{t.toUpperCase()}</div>
-                    ))}
-                  </div>
+                <div className="panel-header">
+                  <div className="panel-title"><div className="panel-dot"/>Orders</div>
+                  <span style={{ fontSize: 10, color: 'var(--txt3)', fontFamily: 'var(--mono)' }}>{allOrders.length} total</span>
                 </div>
                 <div className="tbl-wrap">
-                  {loading ? <div className="spin-wrap"><div className="spin"/>Loading...</div>
-                  : filteredTx.length===0 ? <div className="empty">{connected?'No transactions':'Run SYNC T212 to load data'}</div>
-                  : <table>
-                      <thead><tr><th>TICKER</th><th>SIDE</th><th>QTY</th><th>PRICE</th><th>FILLED</th><th>STATUS</th><th>DATE/TIME</th><th></th></tr></thead>
-                      <tbody>
-                        {filteredTx.map((tx,i)=>{
-                          const qty   = tx.quantity ?? tx.filledQuantity ?? 0
-                          const price = tx.limitPrice ?? tx.fillPrice ?? tx.stopPrice ?? null
-                          const side  = qty<0?'sell':'buy'
-                          const time  = tx.dateCreated?new Date(tx.dateCreated).toLocaleString('en-GB'):'—'
-                          const isOpen= !tx.dateExecuted&&!tx.dateModified
-                          return <tr key={i}>
-                            <td><span className="tk">{(tx.ticker??'').replace('_US_EQ','')}</span></td>
-                            <td><span className={`tag tag-${side}`}>{side.toUpperCase()}</span></td>
-                            <td>{Math.abs(qty)}</td>
-                            <td>{price?fmt(price):'MKT'}</td>
-                            <td>{tx.filledQuantity?Math.abs(tx.filledQuantity):'—'}</td>
-                            <td><span className={`tag ${isOpen?'tag-open':'tag-done'}`}>{isOpen?'OPEN':'FILLED'}</span></td>
-                            <td style={{color:'var(--txt3)',fontSize:10}}>{time}</td>
-                            <td>{isOpen&&<button className="btn danger" style={{fontSize:9,padding:'2px 5px'}} onClick={()=>cancelOrder(tx.id)}>✕ CANCEL</button>}</td>
-                          </tr>
-                        })}
-                      </tbody>
-                    </table>
+                  {loading
+                    ? <div className="spin-wrap"><div className="spin"/>Loading…</div>
+                    : allOrders.length === 0
+                      ? <div className="empty">{connected ? 'No orders found' : 'Run Sync to load data'}</div>
+                      : <table>
+                          <thead>
+                            <tr><th>Ticker</th><th>Side</th><th>Qty</th><th>Price</th><th>Status</th><th>Date</th><th></th></tr>
+                          </thead>
+                          <tbody>
+                            {allOrders.map((tx, i) => {
+                              const qty    = tx.quantity ?? tx.filledQuantity ?? 0
+                              const price  = tx.limitPrice ?? tx.fillPrice ?? tx.stopPrice ?? null
+                              const side   = qty < 0 ? 'sell' : 'buy'
+                              const time   = tx.dateCreated ? new Date(tx.dateCreated).toLocaleString('en-GB') : '—'
+                              const isOpen = !tx.dateExecuted && !tx.dateModified
+                              return (
+                                <tr key={i}>
+                                  <td><span className="tk">{(tx.ticker ?? '').replace('_US_EQ', '')}</span></td>
+                                  <td><span className={`tag tag-${side}`}>{side.toUpperCase()}</span></td>
+                                  <td>{Math.abs(qty)}</td>
+                                  <td>{price ? fmt(price) : 'MKT'}</td>
+                                  <td><span className={`tag ${isOpen ? 'tag-open' : 'tag-done'}`}>{isOpen ? 'OPEN' : 'FILLED'}</span></td>
+                                  <td style={{ color: 'var(--txt3)', fontSize: 10 }}>{time}</td>
+                                  <td>
+                                    {isOpen && (
+                                      <button className="btn btn-danger" style={{ fontSize: 9, padding: '2px 7px' }} onClick={() => cancelOrder(tx.id)}>
+                                        Cancel
+                                      </button>
+                                    )}
+                                  </td>
+                                </tr>
+                              )
+                            })}
+                          </tbody>
+                        </table>
                   }
                 </div>
               </div>
             </div>
           )}
 
-          {/* ══ PERFORMANCE ══ */}
-          {page === 'performance' && (
+          {/* ══ RISK ══ */}
+          {page === 'risk' && (
             <div className="content">
               <div className="panel">
-                <div className="ph"><span className="ph-t"><div className="ph-dot"/>PERFORMANCE</span></div>
-                <div className="empty" style={{padding:32}}>
-                  Performance analytics will populate once the agent has completed trading sessions.<br/>
-                  <span style={{color:'var(--g2)',fontFamily:'var(--mono)',fontSize:10,marginTop:8,display:'block'}}>
-                    → Go to AI Agent and run a full session to get started
-                  </span>
+                <div className="panel-header">
+                  <div className="panel-title"><div className="panel-dot amber"/>Risk Controls</div>
+                </div>
+                {RISK_CONFIG.map((r, i) => (
+                  <div className="info-row" key={i}>
+                    <span className="info-key">{r.key}</span>
+                    <span className={r.warn ? 'info-warn' : 'info-val'}>{r.val}</span>
+                  </div>
+                ))}
+              </div>
+              <div className="panel" style={{ border: '1px solid rgba(255,82,82,.2)', background: 'var(--red-bg)' }}>
+                <div className="panel-header">
+                  <div className="panel-title"><div className="panel-dot red"/>Disclaimer</div>
+                </div>
+                <div style={{ padding: '14px 18px', fontSize: 12, color: 'var(--red)', lineHeight: 1.7 }}>
+                  This agent uses real money on your Trading 212 account. Automated trading carries significant risk of loss. Always test in Dry Run mode first. Risk controls are enforced via AI instructions — not hard technical limits. You are responsible for all trades placed.
                 </div>
               </div>
             </div>
           )}
+
+          {/* ══ ALERTS ══ */}
+          {page === 'alerts' && (
+            <div className="content">
+              <div className="alerts-grid">
+                <div className="panel">
+                  <div className="panel-header">
+                    <div className="panel-title"><div className="panel-dot"/>Email Alerts — Resend</div>
+                  </div>
+                  <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div><div className="inp-label">RESEND_API_KEY</div><input className="inp" type="password" placeholder="re_xxxxxxxxxxxx" readOnly/></div>
+                    <div><div className="inp-label">ALERT_EMAIL</div><input className="inp" type="email" placeholder="you@email.com" readOnly/></div>
+                    <div><div className="inp-label">ALERT_FROM_EMAIL</div><input className="inp" placeholder="alerts@yourdomain.com" readOnly/></div>
+                    <div style={{ fontSize: 10, color: 'var(--txt3)', fontFamily: 'var(--mono)' }}>
+                      Sign up free at resend.com → get API key → add to Vercel env vars
+                    </div>
+                  </div>
+                </div>
+                <div className="panel">
+                  <div className="panel-header">
+                    <div className="panel-title"><div className="panel-dot blue"/>SMS Alerts — Twilio</div>
+                  </div>
+                  <div style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div><div className="inp-label">TWILIO_ACCOUNT_SID</div><input className="inp" type="password" placeholder="ACxxxxxxxxxxxxxxxxx" readOnly/></div>
+                    <div><div className="inp-label">TWILIO_AUTH_TOKEN</div><input className="inp" type="password" placeholder="your auth token" readOnly/></div>
+                    <div><div className="inp-label">TWILIO_FROM_PHONE</div><input className="inp" placeholder="+14155551234" readOnly/></div>
+                    <div><div className="inp-label">ALERT_PHONE</div><input className="inp" placeholder="+447700900000" readOnly/></div>
+                  </div>
+                </div>
+              </div>
+              <div className="panel">
+                <div className="panel-header">
+                  <div className="panel-title"><div className="panel-dot"/>Alert Triggers</div>
+                </div>
+                {[
+                  ['Every trade placed',       'Immediate — BUY/SELL with ticker, qty, price, reason'],
+                  ['Stop-loss triggered',       'Immediate — which position, loss amount'],
+                  ['Daily loss > 10%',          'Warning alert — agent continues'],
+                  ['Daily loss > 15%',          'Critical — agent halts all trading'],
+                  ['End of session summary',    'Full P&L, trades placed, watchlist scores'],
+                  ['Cron run complete',         'Every 15 min during market hours'],
+                ].map(([k, v], i) => (
+                  <div className="info-row" key={i}>
+                    <span className="info-key">{k}</span>
+                    <span style={{ fontSize: 10, color: 'var(--txt2)', textAlign: 'right', maxWidth: 260, fontFamily: 'var(--mono)' }}>{v}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
         </div>
       </div>
     </>
